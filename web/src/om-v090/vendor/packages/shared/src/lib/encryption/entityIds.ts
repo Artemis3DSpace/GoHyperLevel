@@ -1,4 +1,3 @@
-// @ts-nocheck
 import type { EntityMetadata } from '@mikro-orm/core'
 import { createLogger } from '../logger'
 

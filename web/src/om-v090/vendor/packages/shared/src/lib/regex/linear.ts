@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { RE2JS } from 're2js'
 
 const DEFAULT_MAX_PATTERN_LENGTH = 500

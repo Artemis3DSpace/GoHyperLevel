@@ -11,6 +11,10 @@ const PATH_MAP: Array<[RegExp, string]> = [
   [/^\/backend\/customers\/deals\/map(?=$|[/?#])/, '/app/crm-deals-map'],
   [/^\/backend\/customers\/deals\/create(?=$|[/?#])/, '/app/crm-deals/create'],
   [/^\/backend\/customers\/deals(?=$|[/?#])/, '/app/crm-deals'],
+  [/^\/backend\/customers\/people-v2(?=\/)/, '/app/find-people'],
+  [/^\/backend\/customers\/companies-v2(?=\/)/, '/app/find-companies'],
+  [/^\/backend\/customers\/people(?=$|[/?#])/, '/app/find-people'],
+  [/^\/backend\/customers\/companies(?=$|[/?#])/, '/app/find-companies'],
 ];
 
 export function mapOmHref(href: string): string {

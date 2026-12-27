@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { extractChangeRows, isRecord } from './changeRows'
 
 export const ACTION_LOG_FILTER_TYPES = ['create', 'edit', 'delete', 'assign'] as const

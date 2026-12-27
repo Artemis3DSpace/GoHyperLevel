@@ -131,7 +131,7 @@ const { BuildLayer } = lazyPages(() => import('./werkstatt/Build'), 'BuildLayer'
 const { MarktplatzPage } = lazyPages(() => import('./werkstatt/Marktplatz'), 'MarktplatzPage');
 const { WerkstattPage } = lazyPages(() => import('./werkstatt/Werkstatt'), 'WerkstattPage');
 import { GTM_NAV } from './gtm/nav';
-import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists, CrmDealsVerbatimPage } from './gtm/routes';
+import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists, CrmDealsVerbatimPage, CrmPipelineVerbatimPage, CrmDealsMapVerbatimPage, CrmDealDetailVerbatimPage, CrmDealCreateVerbatimPage, FindPeopleVerbatimPage, FindPeopleCreateVerbatimPage, FindCompaniesVerbatimPage, FindCompaniesCreateVerbatimPage, PersonProfileVerbatimPage, CompanyProfileVerbatimPage } from './gtm/routes';
 
 // The Canvas (editor + renderer, its own CSS) is a chunk of its own, loaded only when someone opens it.
 const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) => ({ CanvasPage: m.default })), 'CanvasPage');
@@ -411,13 +411,21 @@ function Page({ route, session }: { route: string[]; session: Session }) {
     case 'apps':
       return <AppsHub tab={id} />;
     case 'find-people':
-      return id ? <PersonProfilePage id={id} /> : <FindPeople />;
+      return id === 'create' ? <FindPeopleCreateVerbatimPage /> : id ? <PersonProfileVerbatimPage id={id} /> : <FindPeopleVerbatimPage />;
     case 'find-companies':
-      return id ? <CompanyProfilePage id={id} /> : <FindCompanies />;
+      return id === 'create' ? <FindCompaniesCreateVerbatimPage /> : id ? <CompanyProfileVerbatimPage id={id} /> : <FindCompaniesVerbatimPage />;
+    case 'prospecting':
+      if (id === 'people' && route[2]) return <PersonProfileVerbatimPage id={route[2]} />;
+      if (id === 'companies' && route[2]) return <CompanyProfileVerbatimPage id={route[2]} />;
+      return <p>{t('Page not found')}</p>;
     case 'lists':
       return <GtmLists />;
     case 'crm-deals':
-      return <CrmDealsVerbatimPage />;
+      return id === 'create' ? <CrmDealCreateVerbatimPage /> : id ? <CrmDealDetailVerbatimPage id={id} /> : <CrmDealsVerbatimPage />;
+    case 'crm-pipeline':
+      return <CrmPipelineVerbatimPage />;
+    case 'crm-deals-map':
+      return <CrmDealsMapVerbatimPage />;
     case 'data-enrichment':
       return <DataEnrichment />;
     case 'intelligence':

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { z } from 'zod'
 import { testLinearRegex } from '../../lib/regex/linear'
 

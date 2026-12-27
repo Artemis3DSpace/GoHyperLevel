@@ -1,4 +1,3 @@
-// @ts-nocheck
 export function extractCustomFieldEntries(item: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (!item || typeof item !== 'object') return out

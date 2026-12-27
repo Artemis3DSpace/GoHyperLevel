@@ -1,4 +1,3 @@
-// @ts-nocheck
 export type TelemetryTraceCarrier = Record<string, string>
 
 export type TelemetrySpanAttributes = Record<string, string | number | boolean | undefined>

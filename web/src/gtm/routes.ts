@@ -12,12 +12,39 @@ const { FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage } = laz
 const { DataEnrichment } = lazyPages(() => import('../pages/GtmEnrichment'), 'DataEnrichment');
 const { GtmLists } = lazyPages(() => import('../pages/GtmLists'), 'GtmLists');
 const { CrmDealsVerbatimPage } = lazyPages(() => import('../om-v090/CrmDealsVerbatimPage'), 'CrmDealsVerbatimPage');
+const {
+  CrmPipelineVerbatimPage,
+  CrmDealsMapVerbatimPage,
+  CrmDealDetailVerbatimPage,
+  CrmDealCreateVerbatimPage,
+  FindPeopleVerbatimPage,
+  FindPeopleCreateVerbatimPage,
+  FindCompaniesVerbatimPage,
+  FindCompaniesCreateVerbatimPage,
+  PersonProfileVerbatimPage,
+  CompanyProfileVerbatimPage,
+} = lazyPages(
+  () => import('../om-v090/OmCrmVerbatimPages'),
+  'CrmPipelineVerbatimPage',
+  'CrmDealsMapVerbatimPage',
+  'CrmDealDetailVerbatimPage',
+  'CrmDealCreateVerbatimPage',
+  'FindPeopleVerbatimPage',
+  'FindPeopleCreateVerbatimPage',
+  'FindCompaniesVerbatimPage',
+  'FindCompaniesCreateVerbatimPage',
+  'PersonProfileVerbatimPage',
+  'CompanyProfileVerbatimPage',
+);
 
 export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
   'find-people': [FindPeople, PersonProfilePage],
   'find-companies': [FindCompanies, CompanyProfilePage],
   lists: [GtmLists],
-  'crm-deals': [CrmDealsVerbatimPage],
+  'crm-deals': [CrmDealsVerbatimPage, CrmDealDetailVerbatimPage, CrmDealCreateVerbatimPage],
+  'crm-pipeline': [CrmPipelineVerbatimPage],
+  'crm-deals-map': [CrmDealsMapVerbatimPage],
+  prospecting: [PersonProfileVerbatimPage, CompanyProfileVerbatimPage],
   'data-enrichment': [DataEnrichment],
   intelligence: [IntelligencePage],
   'enrich-arena': [TregSurfacePage],
@@ -25,4 +52,24 @@ export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
   'data-providers': [TregSurfacePage],
 };
 
-export { IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists, CrmDealsVerbatimPage };
+export {
+  IntelligencePage,
+  TregSurfacePage,
+  FindPeople,
+  PersonProfilePage,
+  FindCompanies,
+  CompanyProfilePage,
+  DataEnrichment,
+  GtmLists,
+  CrmDealsVerbatimPage,
+  CrmPipelineVerbatimPage,
+  CrmDealsMapVerbatimPage,
+  CrmDealDetailVerbatimPage,
+  CrmDealCreateVerbatimPage,
+  FindPeopleVerbatimPage,
+  FindPeopleCreateVerbatimPage,
+  FindCompaniesVerbatimPage,
+  FindCompaniesCreateVerbatimPage,
+  PersonProfileVerbatimPage,
+  CompanyProfileVerbatimPage,
+};

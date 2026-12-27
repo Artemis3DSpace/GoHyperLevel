@@ -1,4 +1,3 @@
-// @ts-nocheck
 type LocaleNumberSeparators = { group: string; decimal: string }
 
 const DEFAULT_SEPARATORS: LocaleNumberSeparators = { group: ',', decimal: '.' }

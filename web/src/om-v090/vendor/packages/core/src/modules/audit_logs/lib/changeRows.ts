@@ -1,4 +1,3 @@
-// @ts-nocheck
 export type ChangeRow = {
   field: string
   from: unknown

@@ -1,4 +1,3 @@
-// @ts-nocheck
 export { toOptionalString } from './string/coerce'
 
 export function trimToUndefined(value: unknown): string | undefined {

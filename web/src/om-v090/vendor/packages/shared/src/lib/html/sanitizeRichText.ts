@@ -1,4 +1,3 @@
-// @ts-nocheck
 import sanitizeHtml from 'sanitize-html'
 
 export const RICH_TEXT_ALLOWED_TAGS = [

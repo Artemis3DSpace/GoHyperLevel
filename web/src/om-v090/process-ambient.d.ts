@@ -7,3 +7,7 @@ declare namespace NodeJS {
 declare module "next/headers";
 declare module "next/headers.js";
 declare module "server-only";
+
+declare module "@mikro-orm/core" {
+  export interface EntityMetadata<T = any> { name: string; [key: string]: any }
+}
