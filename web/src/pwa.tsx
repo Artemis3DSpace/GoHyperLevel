@@ -99,9 +99,9 @@ export async function deviceSubscription(): Promise<PushSubscription | null> {
 }
 
 export async function enablePush(): Promise<PushSubscription> {
-  if (!pushSupported()) throw new Error('Dieser Browser unterstützt no Push-Benachrichtigungen');
+  if (!pushSupported()) throw new Error('This browser does not support push notifications');
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error(permission === 'denied' ? 'Benachrichtigungen are in Browser blockiert – please in the Website-Einstellungen erlauben' : 'Keine Erlaubnis erteilt');
+  if (permission !== 'granted') throw new Error(permission === 'denied' ? 'Notifications are blocked in the browser — please allow them in the website settings' : 'Permission was not granted');
   if (!(await navigator.serviceWorker.getRegistration(SCOPE))) await navigator.serviceWorker.register('/sw.js', { scope: SCOPE });
   const reg = await navigator.serviceWorker.ready;
   const key = keyBytes((await api.get<{ key: string }>('/api/push/public-key')).key);

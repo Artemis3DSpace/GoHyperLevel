@@ -3,7 +3,7 @@
  * Fails if mangled overlay values or German source chrome for those routes return.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(__dirname, '..');
@@ -2064,5 +2064,54 @@ describe('localisation regression routes (Batch 1 Sales, Products, Inventory, In
     const textures = read('web/src/xr/engine/textures.ts');
     expect(textures).toContain("'No data.'");
     expect(textures).not.toContain("'Keine Daten.'");
+  });
+});
+
+describe('localisation regression (static fallback, boot-error and offline screens)', () => {
+  const GERMAN_FALLBACK = [
+    'Die App konnte nicht starten',
+    'Die Oberfläche wurde nicht geladen',
+    'Keine Fehlermeldung',
+    'Neu laden',
+    'Offline-Daten löschen',
+    'Wird gelöscht',
+    'Gelöscht – die App lädt neu',
+    'Unbekannter Fehler',
+    'Datei nicht geladen',
+    'Unbehandelt:',
+    'Blockiert (',
+    'App-Start fehlgeschlagen',
+    'Darstellungsfehler',
+    'Das ging gerade nicht',
+    'lang="de"',
+  ];
+  const surfaces = [
+    'web/index.html',
+    'web/public/boot-guard.js',
+    'web/public/sw.js',
+    'web/public/theme-boot.js',
+    'web/public/a2ui-renderer.js',
+    'web/src/boot.tsx',
+    'web/src/lazy.tsx',
+  ];
+  it('source fallback, boot-guard, offline and error-boundary surfaces contain no German copy', () => {
+    for (const file of surfaces) {
+      // Comments are never rendered; only check code and markup that can reach the screen.
+      const src = read(file).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/<!--[\s\S]*?-->/g, '');
+      for (const g of GERMAN_FALLBACK) expect(src, `${file} contains “${g}”`).not.toContain(g);
+    }
+    expect(read('web/index.html')).toContain('<html lang="en">');
+    const guard = read('web/public/boot-guard.js');
+    for (const en of ['The app could not start', 'The interface failed to load.', 'No error message — an application file did not arrive or was blocked.', "'Reload'", "'Clear offline data'"]) expect(guard).toContain(en);
+  });
+  it('built dist-web shell and boot guard are English (when a build exists)', () => {
+    if (!existsSync(resolve(root, 'dist-web/index.html'))) return;
+    expect(read('dist-web/index.html')).toContain('<html lang="en">');
+    for (const file of ['dist-web/index.html', 'dist-web/boot-guard.js', 'dist-web/sw.js']) {
+      if (!existsSync(resolve(root, file))) continue;
+      const src = read(file);
+      for (const g of GERMAN_FALLBACK) expect(src, `${file} contains “${g}”`).not.toContain(g);
+    }
+    expect(read('dist-web/boot-guard.js')).toContain('The app could not start');
   });
 });

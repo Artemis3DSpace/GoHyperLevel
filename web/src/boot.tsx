@@ -7,7 +7,7 @@ const t = tr('core');
  * Start-up safety net, the app's half of web/public/boot-guard.js:
  * - <MountFlag/> sets `window.__pghlMounted = true` once the first render is on screen. The boot guard (10 s) and the
  *   Android app look at it – without it the page counts as "did not start".
- * - <StartSpinner/> is the first screen while the session loads: after 15 s it offers Neu laden.
+ * - <StartSpinner/> is the first screen while the session loads: after 15 s it offers Reload.
  * - <RootBoundary/> catches what no page boundary caught (shell, menu, login …). React unmounts the whole tree on an
  *   uncaught render error, which used to leave a blank page; now the same plain fallback page as the boot guard's
  *   is shown and the error is reported (automatic error capture, for users who allowed it).
@@ -81,7 +81,7 @@ function BootFallback({ error }: { error: Error }) {
     if (!boot || !host.current) return;
     boot.add('render', text, '', 0, 0, error.stack ?? '');
     boot.render(host.current, text);
-    boot.report('Darstellungsfehler', text); // i18n-ignore (headline of the bug report)
+    boot.report('Render error', text); // headline of the bug report
   }, []);
   if (boot) return <div ref={host} />;
   return (
@@ -102,7 +102,7 @@ export class RootBoundary extends Component<{ children: ReactNode }, { error: Er
   }
   componentDidCatch(error: Error, info: ErrorInfo) {
     window.__pghlMounted = false;
-    console.error('Darstellungsfehler:', error, info.componentStack); // i18n-ignore
+    console.error('Render error:', error, info.componentStack); // i18n-ignore
   }
   render() {
     return this.state.error ? <BootFallback error={this.state.error} /> : this.props.children;
