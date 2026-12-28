@@ -2,6 +2,7 @@ import { lazyPages } from '../lazy';
 
 const { IntelligencePage } = lazyPages(() => import('../pages/Intelligence'), 'IntelligencePage');
 const { ApolloPeoplePage } = lazyPages(() => import('../pages/ApolloPeople'), 'ApolloPeoplePage');
+const { ApolloCompaniesPage } = lazyPages(() => import('../pages/ApolloCompanies'), 'ApolloCompaniesPage');
 const { TregSurfacePage } = lazyPages(() => import('../pages/TregSurface'), 'TregSurfacePage');
 const { FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage } = lazyPages(
   () => import('../pages/GtmProspect'),
@@ -41,7 +42,8 @@ const {
 export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
   'find-people': [ApolloPeoplePage, PersonProfileVerbatimPage],
   'crm-people': [FindPeopleVerbatimPage, FindPeopleCreateVerbatimPage, PersonProfileVerbatimPage],
-  'find-companies': [FindCompanies, CompanyProfilePage],
+  'find-companies': [ApolloCompaniesPage, CompanyProfileVerbatimPage],
+  'crm-companies': [FindCompaniesVerbatimPage, FindCompaniesCreateVerbatimPage, CompanyProfileVerbatimPage],
   lists: [GtmLists],
   'crm-deals': [CrmDealsVerbatimPage, CrmDealDetailVerbatimPage, CrmDealCreateVerbatimPage],
   'crm-pipeline': [CrmPipelineVerbatimPage],
@@ -56,6 +58,7 @@ export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
 
 export {
   ApolloPeoplePage,
+  ApolloCompaniesPage,
   IntelligencePage,
   TregSurfacePage,
   FindPeople,

@@ -100,4 +100,75 @@ describe('Apollo-ported Find People & preserved Open Mercato CRM People routing'
       contact_email_status: ['verified'],
     });
   });
+
+  it('parses natural-language AI prompts into live PeopleFilters', async () => {
+    const { parsePeopleAiPrompt } = await import('../web/src/pages/ApolloPeople');
+    const empty = {
+      tab: 'total' as const,
+      query: '',
+      jobTitles: '',
+      company: '',
+      location: '',
+      industryKeywords: '',
+      emailStatus: '' as const,
+      employees: [],
+      tags: [],
+      sources: [],
+    };
+    const r1 = parsePeopleAiPrompt('Designers in Berlin', empty);
+    expect(r1.jobTitles).toBe('Designer');
+    expect(r1.location).toBe('Berlin');
+
+    const r2 = parsePeopleAiPrompt('CEOs at 11-50 companies with verified email', empty);
+    expect(r2.jobTitles).toBe('CEO');
+    expect(r2.employees).toContain('11-50');
+    expect(r2.emailStatus).toBe('verified');
+  });
+
+  it('builds valid RFC-4180 CSV and normalises Treg Apollo.io people results', async () => {
+    const { buildPeopleCsv, extractTregPeople } = await import('../web/src/pages/ApolloPeople');
+    const csv = buildPeopleCsv([
+      {
+        id: 'p1',
+        fullName: 'Ada, Lovelace',
+        initials: 'AL',
+        jobTitle: 'CTO',
+        company: 'Analytical "Engines"',
+        companyDomain: 'analytical.example',
+        email: 'ada@analytical.example',
+        emailStatus: 'verified',
+        phone: '+44 20 1234',
+        location: 'London, UK',
+        employees: '11-50',
+        industry: 'Software',
+        source: 'CRM',
+        tags: ['saved', 'vip'],
+        createdAt: '',
+        lastActivityAt: '',
+      },
+    ]);
+    expect(csv).toContain('"Ada, Lovelace"');
+    expect(csv).toContain('"Analytical ""Engines"""');
+    expect(csv).toContain('saved; vip');
+
+    const tregRows = extractTregPeople({
+      people: [
+        { first_name: 'Grace', last_name: 'Hopper', title: 'VP Engineering', organization_name: 'Compiler Labs', email: 'grace@compiler.example', city: 'London', country: 'UK' },
+      ],
+    });
+    expect(tregRows).toHaveLength(1);
+    expect(tregRows[0].name).toBe('Grace Hopper');
+    expect(tregRows[0].company).toBe('Compiler Labs');
+    expect(tregRows[0].location).toBe('London, UK');
+  });
+
+  it('wires persistent PostgreSQL tags, bulk actions, CSV import, and Treg search endpoint', () => {
+    const src = readFileSync(resolve(ROOT, 'web/src/pages/ApolloPeople.tsx'), 'utf8');
+    expect(src).toContain('/tags');
+    expect(src).toContain('/api/contacts/bulk');
+    expect(src).toContain('/api/contacts/import');
+    expect(src).toContain('/api/treg/call');
+    expect(src).toContain('treg.people.search');
+    expect(src).toContain('provider_execution_disabled');
+  });
 });

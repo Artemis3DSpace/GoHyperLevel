@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api';
+import { ApiError, api } from '../api';
 import { useSession } from '../session';
 import { Link, navigate, toast } from '../ui';
 import './apollo-people.css';
@@ -194,6 +194,165 @@ export function buildTregApolloParams(filters: PeopleFilters) {
   };
 }
 
+
+export interface TregPersonResult {
+  name: string;
+  first_name?: string;
+  last_name?: string;
+  title?: string;
+  company?: string;
+  email?: string;
+  location?: string;
+  linkedin_url?: string;
+}
+
+const AI_EMPLOYEE_BUCKETS = ['1-10', '11-50', '51-200', '201-500', '501-1000', '1000+'];
+
+const KNOWN_TITLE_PATTERNS = [
+  /\b(CEOs?|CTOs?|CFOs?|COOs?|CMOs?|CROs?|CIOs?)\b/i,
+  /\b(Founders?|Co-Founders?|Owners?|Partners?|Presidents?)\b/i,
+  /\b(VPs?|Vice Presidents?|Directors?|Heads? of [A-Za-z]+|Managers?)\b/i,
+  /\b(Designers?|Engineers?|Developers?|Architects?|Consultants?|Analysts?|Marketers?|Account Executives?|SDRs?|BDRs?)\b/i,
+];
+
+/**
+ * Pure natural-language prompt parser for the Apollo People AI Discovery bar.
+ * Maps phrases like "Designers in Berlin" or "CEOs at 11-50 companies" into live PeopleFilters.
+ */
+export function parsePeopleAiPrompt(rawText: string, base: PeopleFilters): PeopleFilters {
+  const text = rawText.trim();
+  if (!text) return base;
+  const next: PeopleFilters = { ...base };
+  let matchedStructured = false;
+
+  // Employee headcount buckets (e.g. "11-50", "51-200", "1000+")
+  const bucketMatches = AI_EMPLOYEE_BUCKETS.filter((b) =>
+    new RegExp('(^|[^0-9])' + b.replace('+', '\\+') + '([^0-9]|$)', 'i').test(text),
+  );
+  if (bucketMatches.length > 0) {
+    next.employees = Array.from(new Set([...next.employees, ...bucketMatches]));
+    matchedStructured = true;
+  }
+
+  // Verified email intent
+  if (/\bverified\s+email/i.test(text)) {
+    next.emailStatus = 'verified';
+    matchedStructured = true;
+  }
+
+  // Job title detection
+  for (const re of KNOWN_TITLE_PATTERNS) {
+    const m = text.match(re);
+    if (m && m[1]) {
+      // Singularise trailing 's' for common plural queries like "Designers" or "CEOs"
+      next.jobTitles = m[1].trim().replace(/s$/i, '');
+      matchedStructured = true;
+      break;
+    }
+  }
+
+  // Location: "in Berlin", "in London"
+  const inMatch = text.match(/\bin\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s,-]{1,28}?)(?=\s+(?:at|with|from|companies|firms|using)\b|$)/i);
+  if (inMatch && inMatch[1]) {
+    next.location = inMatch[1].trim().replace(/[,\.\s]+$/, '');
+    matchedStructured = true;
+  }
+
+  // Company: "at Northern Light" (skip if it's "at 11-50 companies")
+  const atMatch = text.match(/\bat\s+([A-Za-z0-9&À-ÿ][A-Za-z0-9&À-ÿ\s.-]{1,32}?)(?=\s+(?:in|with|companies|firms)\b|$)/i);
+  if (atMatch && atMatch[1] && !/^[0-9+-]+$/.test(atMatch[1].trim())) {
+    next.company = atMatch[1].trim().replace(/[,\.\s]+$/, '');
+    matchedStructured = true;
+  }
+
+  // Industry keywords
+  const indMatch = text.match(/\b(SaaS|software|digital|services|agency|coaching|roastery|coffee|electric|physio|health|healthcare|fintech|e-commerce|consulting|marketing)\b/i);
+  if (indMatch && indMatch[1]) {
+    next.industryKeywords = indMatch[1].trim();
+    matchedStructured = true;
+  }
+
+  if (!matchedStructured) {
+    next.query = text;
+  }
+  return next;
+}
+
+function peopleCsvCell(val: string | number | boolean | null | undefined): string {
+  const s = val == null ? '' : String(val);
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+/** RFC-4180 CSV builder for selected or filtered people. */
+export function buildPeopleCsv(rows: EnrichedPerson[]): string {
+  const header = ['Name', 'Job Title', 'Company', 'Domain', 'Email', 'Email Status', 'Phone', 'Location', 'Employees', 'Industry', 'Source', 'Tags'];
+  const lines = [
+    header.map(peopleCsvCell).join(','),
+    ...rows.map((p) =>
+      [
+        p.fullName,
+        p.jobTitle === '—' ? '' : p.jobTitle,
+        p.company,
+        p.companyDomain,
+        p.email,
+        p.emailStatus,
+        p.phone,
+        p.location,
+        p.employees,
+        p.industry,
+        p.source,
+        p.tags.join('; '),
+      ]
+        .map(peopleCsvCell)
+        .join(','),
+    ),
+  ];
+  return lines.join('\r\n');
+}
+
+function downloadPeopleCsv(filename: string, csvContent: string) {
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Normalise Treg people search response shapes into CRM-ready rows. */
+export function extractTregPeople(data: unknown): TregPersonResult[] {
+  const rawList = Array.isArray(data)
+    ? data
+    : Array.isArray((data as any)?.people)
+      ? (data as any).people
+      : Array.isArray((data as any)?.contacts)
+        ? (data as any).contacts
+        : Array.isArray((data as any)?.results)
+          ? (data as any).results
+          : [];
+  return rawList
+    .filter((item: any) => item && typeof item === 'object')
+    .map((item: any) => {
+      const first = item.first_name ? String(item.first_name) : '';
+      const last = item.last_name ? String(item.last_name) : '';
+      const fullName = String(item.name || [first, last].filter(Boolean).join(' ') || item.email || 'Unnamed person');
+      return {
+        name: fullName,
+        first_name: first || undefined,
+        last_name: last || undefined,
+        title: item.title || item.job_title ? String(item.title || item.job_title) : undefined,
+        company: item.organization_name || item.company ? String(item.organization_name || item.company) : undefined,
+        email: item.email ? String(item.email) : undefined,
+        location: [item.city, item.country].filter(Boolean).join(', ') || (item.location ? String(item.location) : undefined),
+        linkedin_url: item.linkedin_url ? String(item.linkedin_url) : undefined,
+      };
+    });
+}
+
 export function ApolloPeoplePage() {
   const session = useSession();
   const locationId = session?.locationId || '';
@@ -227,12 +386,29 @@ export function ApolloPeoplePage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   const [aiPromptOpen, setAiPromptOpen] = useState(false);
   const [aiPromptText, setAiPromptText] = useState('');
-  const [openMenu, setOpenMenu] = useState<null | 'import' | 'view' | 'sort' | 'settings'>(null);
+  const [openMenu, setOpenMenu] = useState<null | 'import' | 'view' | 'ai' | 'sort' | 'settings'>(null);
+
+  const [bulkTagOpen, setBulkTagOpen] = useState(false);
+  const [bulkTagInput, setBulkTagInput] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importCsvText, setImportCsvText] = useState('first_name,last_name,email,company,phone,city,country\n');
+  const [importCsvTags, setImportCsvTags] = useState('');
+  const [importingCsv, setImportingCsv] = useState(false);
+
+  const [tregPanelOpen, setTregPanelOpen] = useState(false);
+  const [tregRunning, setTregRunning] = useState(false);
+  const [tregStatus, setTregStatus] = useState<{ kind: 'idle' | 'blocked' | 'ok' | 'error'; message: string; results: TregPersonResult[] }>({
+    kind: 'idle',
+    message: '',
+    results: [],
+  });
   const [visibleCols, setVisibleCols] = useState({
     jobTitle: true,
     company: true,
@@ -256,43 +432,37 @@ export function ApolloPeoplePage() {
 
   useEffect(() => {
     try {
-      const sRaw = localStorage.getItem('af.apollo_people.saved.' + locationId);
-      setSavedIds(new Set(sRaw ? JSON.parse(sRaw) : []));
       const qRaw = localStorage.getItem('af.apollo_people.searches.' + locationId);
       setSavedSearches(qRaw ? JSON.parse(qRaw) : []);
     } catch {
-      setSavedIds(new Set());
       setSavedSearches([]);
     }
     setSelectedIds(new Set());
+    setBulkTagOpen(false);
     setPage(0);
   }, [locationId]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const reloadPeopleData = async () => {
     setLoading(true);
     setLoadError('');
-    Promise.all([
-      api.get<{ contacts?: RawContact[]; total?: number }>('/api/contacts?limit=250&offset=0'),
-      api.get<{ companies?: RawCompany[]; total?: number }>('/api/companies?limit=200&offset=0').catch(() => ({ companies: [] })),
-    ])
-      .then(([cRes, coRes]) => {
-        if (cancelled) return;
-        setContacts(Array.isArray(cRes?.contacts) ? cRes.contacts : []);
-        setCompanies(Array.isArray(coRes?.companies) ? coRes.companies : []);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setLoadError(err instanceof Error ? err.message : 'Failed to load people');
-        setContacts([]);
-        setCompanies([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const [cRes, coRes] = await Promise.all([
+        api.get<{ contacts?: RawContact[]; total?: number }>('/api/contacts?limit=250&offset=0'),
+        api.get<{ companies?: RawCompany[]; total?: number }>('/api/companies?limit=200&offset=0').catch(() => ({ companies: [] })),
+      ]);
+      setContacts(Array.isArray(cRes?.contacts) ? cRes.contacts : []);
+      setCompanies(Array.isArray(coRes?.companies) ? coRes.companies : []);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load people');
+      setContacts([]);
+      setCompanies([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void reloadPeopleData();
   }, [locationId]);
 
   useEffect(() => {
@@ -370,7 +540,7 @@ export function ApolloPeoplePage() {
   }, [contacts, companies]);
 
   const isPersonSaved = (p: EnrichedPerson) =>
-    savedIds.has(p.id) || p.tags.some((t) => t.toLowerCase() === 'saved' || t.toLowerCase() === 'vip');
+    p.tags.some((t) => t.toLowerCase() === 'saved' || t.toLowerCase() === 'vip');
 
   const facets = useMemo(() => {
     const companySet = new Set<string>();
@@ -442,7 +612,7 @@ export function ApolloPeoplePage() {
       net_new: baseFiltered.length - saved,
       saved,
     };
-  }, [baseFiltered, savedIds]);
+  }, [baseFiltered]);
 
   const filteredPeople = useMemo(() => {
     const list = baseFiltered.filter((p) => {
@@ -468,7 +638,7 @@ export function ApolloPeoplePage() {
       }
     });
     return sorted;
-  }, [baseFiltered, filters.tab, sortBy, savedIds]);
+  }, [baseFiltered, filters.tab, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPeople.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
@@ -514,38 +684,74 @@ export function ApolloPeoplePage() {
     setPage(0);
   };
 
-  const toggleSavedPerson = (id: string) => {
-    setSavedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        localStorage.setItem('af.apollo_people.saved.' + locationId, JSON.stringify([...next]));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+  const toggleSavedPerson = async (person: EnrichedPerson) => {
+    const currentlySaved = isPersonSaved(person);
+    setSavingId(person.id);
+    const mutateLocal = (addSaved: boolean) => {
+      setContacts((prev) =>
+        prev.map((c) => {
+          if (c.id !== person.id) return c;
+          const tags = parseTags(c.tags);
+          const nextTags = addSaved
+            ? Array.from(new Set([...tags, 'saved']))
+            : tags.filter((t) => t.toLowerCase() !== 'saved');
+          return { ...c, tags: nextTags };
+        }),
+      );
+    };
+    mutateLocal(!currentlySaved);
+    try {
+      await api.post('/api/contacts/' + encodeURIComponent(person.id) + '/tags', currentlySaved ? { remove: ['saved'] } : { add: ['saved'] });
+      toast(currentlySaved ? 'Removed "' + person.fullName + '" from Saved' : 'Saved "' + person.fullName + '" in PostgreSQL');
+    } catch (err) {
+      mutateLocal(currentlySaved);
+      toast(err instanceof Error ? err.message : 'Failed to update saved state');
+    } finally {
+      setSavingId(null);
+    }
   };
 
-  const markSelectedSaved = () => {
-    setSavedIds((prev) => {
-      const next = new Set(prev);
-      for (const id of selectedIds) next.add(id);
-      try {
-        localStorage.setItem('af.apollo_people.saved.' + locationId, JSON.stringify([...next]));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-    toast('Marked ' + selectedIds.size + ' people as Saved');
-    setSelectedIds(new Set());
+  const applyBulkTag = async (rawTag: string, label?: string) => {
+    const tag = rawTag.trim();
+    const ids = [...selectedIds];
+    if (!tag || ids.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await api.post('/api/contacts/bulk', { ids, action: 'add_tag', tag });
+      setContacts((prev) =>
+        prev.map((c) => {
+          if (!selectedIds.has(c.id)) return c;
+          const tags = parseTags(c.tags);
+          return tags.includes(tag) ? c : { ...c, tags: [...tags, tag] };
+        }),
+      );
+      toast(label || 'Applied tag "' + tag + '" to ' + ids.length + ' people');
+      setBulkTagInput('');
+      setBulkTagOpen(false);
+      setSelectedIds(new Set());
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to update selected people');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const markSelectedSaved = () => void applyBulkTag('saved', 'Saved ' + selectedIds.size + ' people to PostgreSQL');
+
+  const exportCsv = (rows: EnrichedPerson[]) => {
+    if (!rows.length) {
+      toast('No people to export');
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadPeopleCsv('artemis-people-' + stamp + '.csv', buildPeopleCsv(rows));
+    toast('Exported ' + rows.length + ' people to CSV');
   };
 
   const saveCurrentSearch = () => {
     const label =
       filters.query.trim() ||
+      filters.jobTitles.trim() ||
       filters.industryKeywords.trim() ||
       filters.company.trim() ||
       filters.location.trim() ||
@@ -566,27 +772,109 @@ export function ApolloPeoplePage() {
     toast('Saved search "' + label + '"');
   };
 
+  const deleteSavedSearch = (id: string) => {
+    const next = savedSearches.filter((s) => s.id !== id);
+    setSavedSearches(next);
+    try {
+      localStorage.setItem('af.apollo_people.searches.' + locationId, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
   const applyAiPrompt = (rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
-    const inMatch = text.match(/\bin\s+([A-Za-zÀ-ÿ\s-]{2,28})/i);
-    const atMatch = text.match(/\bat\s+([A-Za-z0-9&À-ÿ\s-]{2,32})/i);
-    const next: PeopleFilters = { ...filters };
-    if (inMatch) {
-      next.location = inMatch[1].trim();
-      setOpenAccordions((p) => ({ ...p, person_contact_hq_location: true }));
-    }
-    if (atMatch) {
-      next.company = atMatch[1].trim();
-      setOpenAccordions((p) => ({ ...p, company_name: true }));
-    }
-    if (!inMatch && !atMatch) {
-      next.query = text;
-    }
+    const next = parsePeopleAiPrompt(text, filters);
     setFilters(next);
+    if (next.jobTitles) setOpenAccordions((p) => ({ ...p, job_titles: true }));
+    if (next.company) setOpenAccordions((p) => ({ ...p, company_name: true }));
+    if (next.location) setOpenAccordions((p) => ({ ...p, person_contact_hq_location: true }));
+    if (next.industryKeywords) setOpenAccordions((p) => ({ ...p, industry_keywords: true }));
+    if (next.employees.length) {
+      setShowMoreFilters(true);
+      setOpenAccordions((p) => ({ ...p, num_employees: true }));
+    }
     if (people.length > 0) setViewMode('default');
     setPage(0);
-    toast('Applied search criteria to filters');
+    toast('Applied AI prompt criteria to filters');
+  };
+
+  const runTregPeopleSearch = async () => {
+    setTregPanelOpen(true);
+    setTregRunning(true);
+    try {
+      const res = await api.post<any>('/api/treg/call', {
+        endpoint: 'treg.people.search',
+        params: tregPayload,
+      });
+      const rows = extractTregPeople(res?.data);
+      setTregStatus({
+        kind: 'ok',
+        message: 'Treg returned ' + rows.length + ' people.',
+        results: rows,
+      });
+    } catch (err) {
+      const apiErr = err instanceof ApiError ? err : null;
+      const code = apiErr?.data?.code;
+      if (apiErr?.status === 503 || code === 'provider_execution_disabled') {
+        setTregStatus({
+          kind: 'blocked',
+          message:
+            'Live paid provider calls are disabled (£0 spend) — showing mapped Treg Apollo.io payload ready to run once enabled.',
+          results: [],
+        });
+      } else {
+        setTregStatus({
+          kind: 'error',
+          message: err instanceof Error ? err.message : 'Treg search failed',
+          results: [],
+        });
+      }
+    } finally {
+      setTregRunning(false);
+    }
+  };
+
+  const saveTregPersonToCrm = async (item: TregPersonResult) => {
+    try {
+      const parts = item.name.trim().split(/\s+/);
+      await api.post('/api/contacts', {
+        first_name: item.first_name || parts[0] || item.name,
+        last_name: item.last_name || parts.slice(1).join(' ') || '',
+        email: item.email || undefined,
+        company: item.company || undefined,
+        source: 'Treg Apollo.io',
+        tags: ['saved', 'treg-apollo'],
+        custom: {
+          ...(item.title ? { job_title: item.title } : {}),
+          ...(item.linkedin_url ? { linkedin_url: item.linkedin_url } : {}),
+        },
+      });
+      toast('Saved "' + item.name + '" to CRM');
+      await reloadPeopleData();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to save person to CRM');
+    }
+  };
+
+  const submitCsvImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importCsvText.trim()) return;
+    setImportingCsv(true);
+    try {
+      const res = await api.post<{ created?: number; updated?: number; skipped?: number }>('/api/contacts/import', {
+        csv: importCsvText,
+        tags: importCsvTags.trim() || undefined,
+      });
+      toast('Imported people: ' + (res.created ?? 0) + ' created, ' + (res.updated ?? 0) + ' updated');
+      setImportModalOpen(false);
+      await reloadPeopleData();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'CSV import failed');
+    } finally {
+      setImportingCsv(false);
+    }
   };
 
   const copyText = (val: string, label: string) => {
@@ -654,11 +942,14 @@ export function ApolloPeoplePage() {
             </button>
             {openMenu === 'import' && (
               <div className="ap-menu" role="menu">
-                <button type="button" className="ap-menu-item" onClick={() => { setOpenMenu(null); navigate('/app/contacts'); }}>
-                  <span>Import CSV (Contacts)</span>
+                <button type="button" className="ap-menu-item" onClick={() => { setOpenMenu(null); setImportModalOpen(true); }}>
+                  <span>Import CSV</span>
                 </button>
                 <button type="button" className="ap-menu-item" onClick={() => { setOpenMenu(null); navigate('/app/crm-people/create'); }}>
-                  <span>Add single person (CRM)</span>
+                  <span>+ New person</span>
+                </button>
+                <button type="button" className="ap-menu-item" onClick={() => { setOpenMenu(null); navigate('/app/crm-people'); }}>
+                  <span>Open Mercato People</span>
                 </button>
                 <div className="ap-menu-divider" />
                 <button type="button" className="ap-menu-item" onClick={() => { setOpenMenu(null); navigate('/app/data-providers'); }}>
@@ -703,20 +994,29 @@ export function ApolloPeoplePage() {
                     <div className="ap-menu-divider" />
                     <div className="ap-menu-section">Saved searches</div>
                     {savedSearches.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className="ap-menu-item"
-                        onClick={() => {
-                          setFilters(s.filters);
-                          setViewMode('default');
-                          setPage(0);
-                          setOpenMenu(null);
-                          toast('Loaded search "' + s.name + '"');
-                        }}
-                      >
-                        <span>{s.name}</span>
-                      </button>
+                      <div key={s.id} className="ap-saved-search-row">
+                        <button
+                          type="button"
+                          className="ap-menu-item"
+                          onClick={() => {
+                            setFilters(s.filters);
+                            setViewMode('default');
+                            setPage(0);
+                            setOpenMenu(null);
+                            toast('Loaded search "' + s.name + '"');
+                          }}
+                        >
+                          <span>{s.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ap-saved-search-del"
+                          aria-label={'Delete saved search ' + s.name}
+                          onClick={() => deleteSavedSearch(s.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
                     ))}
                   </>
                 )}
@@ -752,17 +1052,62 @@ export function ApolloPeoplePage() {
         </div>
 
         <div className="ap-toolbar-right">
+          <div className="ap-menu-wrap">
+            <button
+              type="button"
+              className={'ap-btn ap-btn-ai' + (aiPromptOpen || tregPanelOpen || viewMode === 'ai_prompt' || openMenu === 'ai' ? ' active' : '')}
+              aria-expanded={openMenu === 'ai'}
+              onClick={() => setOpenMenu(openMenu === 'ai' ? null : 'ai')}
+            >
+              <Ico.Sparkle />
+              <span>Research with AI</span>
+              <Ico.ChevronDown />
+            </button>
+            {openMenu === 'ai' && (
+              <div className="ap-menu" role="menu">
+                <button
+                  type="button"
+                  className="ap-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    if (people.length === 0) setViewMode('ai_prompt');
+                    else setAiPromptOpen((v) => !v);
+                  }}
+                >
+                  <span>Filter with AI prompt</span>
+                </button>
+                <button
+                  type="button"
+                  className="ap-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setTregPanelOpen(true);
+                  }}
+                >
+                  <span>Preview Treg Apollo.io query</span>
+                </button>
+                <button
+                  type="button"
+                  className="ap-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void runTregPeopleSearch();
+                  }}
+                >
+                  <span>Run Treg Apollo.io search</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            className={'ap-btn ap-btn-ai' + (aiPromptOpen || viewMode === 'ai_prompt' ? ' active' : '')}
-            onClick={() => {
-              if (people.length === 0) setViewMode('ai_prompt');
-              else setAiPromptOpen((v) => !v);
-            }}
+            className="ap-btn ap-btn-secondary"
+            data-testid="treg-people-search-btn"
+            onClick={() => void runTregPeopleSearch()}
           >
             <Ico.Sparkle />
-            <span>Research with AI</span>
-            <Ico.ChevronDown />
+            <span>Search via Treg (Apollo.io)</span>
           </button>
 
           <button type="button" className="ap-btn ap-btn-secondary" onClick={() => navigate('/app/workflows')}>
@@ -1119,6 +1464,52 @@ export function ApolloPeoplePage() {
         )}
 
         <section className="ap-stage" data-finder-shell-view="true">
+          {tregPanelOpen && (
+            <div className="ap-treg-panel" data-testid="treg-people-search-panel">
+              <div className="ap-treg-panel-head">
+                <div className="ap-treg-panel-title">
+                  <Ico.Sparkle />
+                  <span>Treg Apollo.io People Search (treg.people.search)</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="ap-btn ap-btn-primary ap-btn-sm"
+                    disabled={tregRunning}
+                    onClick={() => void runTregPeopleSearch()}
+                  >
+                    {tregRunning ? 'Searching…' : 'Run Treg search (£0 guard)'}
+                  </button>
+                  <button type="button" className="ap-btn ap-btn-tertiary ap-btn-sm" onClick={() => setTregPanelOpen(false)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+              {tregStatus.kind !== 'idle' && (
+                <div className={'ap-treg-notice ' + (tregStatus.kind === 'error' ? 'error' : tregStatus.kind === 'ok' ? 'success' : '')}>
+                  {tregStatus.message}
+                </div>
+              )}
+              <pre className="ap-code-preview">{JSON.stringify({ endpoint: 'treg.people.search', params: tregPayload }, null, 2)}</pre>
+              {tregStatus.results.length > 0 && (
+                <div className="ap-treg-results">
+                  {tregStatus.results.map((item, idx) => (
+                    <div key={item.email || item.name + idx} className="ap-treg-card">
+                      <div className="ap-treg-card-title">{item.name}</div>
+                      <div className="ap-treg-card-sub">
+                        {[item.title, item.company, item.location, item.email].filter(Boolean).join(' · ') || 'No profile details'}
+                      </div>
+                      <div>
+                        <button type="button" className="ap-btn ap-btn-secondary ap-btn-sm" onClick={() => void saveTregPersonToCrm(item)}>
+                          Save to CRM
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {loading ? (
             <div className="ap-empty-stage">
               <div className="ap-empty-center" style={{ alignItems: 'center' }}>
@@ -1255,10 +1646,49 @@ export function ApolloPeoplePage() {
               )}
 
               {selectedIds.size > 0 && (
-                <div className="ap-bulk-bar">
+                <div className="ap-bulk-bar" data-testid="people-bulk-bar">
                   <span>{selectedIds.size} selected</span>
-                  <button type="button" className="ap-btn ap-btn-secondary ap-btn-sm" onClick={markSelectedSaved}>Save to Saved tab</button>
-                  <button type="button" className="ap-btn ap-btn-tertiary ap-btn-sm" onClick={() => setSelectedIds(new Set())}>Clear selection</button>
+                  <button type="button" className="ap-btn ap-btn-secondary ap-btn-sm" disabled={bulkBusy} onClick={markSelectedSaved}>
+                    Save selected
+                  </button>
+                  <button
+                    type="button"
+                    className="ap-btn ap-btn-secondary ap-btn-sm"
+                    disabled={bulkBusy}
+                    onClick={() => setBulkTagOpen((v) => !v)}
+                  >
+                    Add to list / tag
+                  </button>
+                  {bulkTagOpen && (
+                    <form
+                      className="ap-popover-inline"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void applyBulkTag(bulkTagInput);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        placeholder="Tag or list name…"
+                        aria-label="Tag or list name"
+                        value={bulkTagInput}
+                        onChange={(e) => setBulkTagInput(e.target.value)}
+                      />
+                      <button type="submit" className="ap-btn ap-btn-primary ap-btn-sm" disabled={bulkBusy || !bulkTagInput.trim()}>
+                        Apply
+                      </button>
+                    </form>
+                  )}
+                  <button
+                    type="button"
+                    className="ap-btn ap-btn-secondary ap-btn-sm"
+                    onClick={() => exportCsv(filteredPeople.filter((p) => selectedIds.has(p.id)))}
+                  >
+                    Export CSV
+                  </button>
+                  <button type="button" className="ap-btn ap-btn-tertiary ap-btn-sm" onClick={() => { setSelectedIds(new Set()); setBulkTagOpen(false); }}>
+                    Clear selection
+                  </button>
                 </div>
               )}
 
@@ -1374,7 +1804,7 @@ export function ApolloPeoplePage() {
                             )}
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                <button type="button" className={'ap-star-btn' + (saved ? ' saved' : '')} title={saved ? 'Remove from Saved' : 'Save person'} aria-label={saved ? 'Remove from Saved' : 'Save person'} onClick={() => toggleSavedPerson(p.id)}>
+                                <button type="button" className={'ap-star-btn' + (saved ? ' saved' : '')} disabled={savingId === p.id} title={saved ? 'Saved in PostgreSQL (click to unsave)' : 'Save person to PostgreSQL'} aria-label={saved ? 'Remove from Saved' : 'Save person'} onClick={() => void toggleSavedPerson(p)}>
                                   <Ico.Star filled={saved} />
                                 </button>
                                 <Link to={'/app/crm-people/' + p.id} className="ap-btn ap-btn-tertiary ap-btn-sm">View</Link>
@@ -1393,6 +1823,7 @@ export function ApolloPeoplePage() {
                   Showing <strong>{filteredPeople.length === 0 ? 0 : safePage * pageSize + 1}–{Math.min((safePage + 1) * pageSize, filteredPeople.length)}</strong> of <strong>{filteredPeople.length}</strong> people in {currentLocationName}
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button type="button" className="ap-btn ap-btn-tertiary ap-btn-sm" onClick={() => exportCsv(filteredPeople)}>Export CSV</button>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <span>Per page</span>
                     <select
@@ -1414,6 +1845,43 @@ export function ApolloPeoplePage() {
           )}
         </section>
       </div>
+
+      {importModalOpen && (
+        <div className="ap-modal-backdrop" role="dialog" aria-modal="true" aria-label="Import people CSV">
+          <form className="ap-modal" onSubmit={(e) => void submitCsvImport(e)}>
+            <div className="ap-modal-head">
+              <h3 className="ap-modal-title">Import people from CSV</h3>
+              <button type="button" className="ap-btn ap-btn-tertiary ap-btn-sm" onClick={() => setImportModalOpen(false)}>Close</button>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ap-sand-70)' }}>
+              Upload a CSV file or paste rows below. Imports directly into PostgreSQL for <strong>{currentLocationName}</strong>.
+            </p>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                void file.text().then((txt) => setImportCsvText(txt));
+              }}
+            />
+            <input
+              type="text"
+              className="ap-filter-input"
+              placeholder="Optional tags to apply (comma-separated, e.g. outbound, q1)"
+              value={importCsvTags}
+              onChange={(e) => setImportCsvTags(e.target.value)}
+            />
+            <textarea value={importCsvText} onChange={(e) => setImportCsvText(e.target.value)} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="ap-btn ap-btn-secondary" onClick={() => setImportModalOpen(false)}>Cancel</button>
+              <button type="submit" className="ap-btn ap-btn-primary" disabled={importingCsv}>
+                {importingCsv ? 'Importing…' : 'Import CSV'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
