@@ -43,7 +43,7 @@ describe('startup session loading during tunnel interruptions', () => {
     const fetchMe = vi.fn().mockRejectedValue(error);
     const delays: number[] = [];
     const result = await loadCurrentSession(fetchMe, { wait: async (ms) => { delays.push(ms); } });
-    expect(result).toEqual({ kind: 'error', error });
+    expect(result).toEqual({ kind: 'error', error: new Error('Could not load your session (HTTP 502). Please reload the page.') });
     expect(delays).toEqual([...SESSION_RETRY_DELAYS_MS]);
     expect(delays.reduce((a, b) => a + b, 0)).toBe(30000);
     expect(fetchMe).toHaveBeenCalledTimes(delays.length + 1);
@@ -58,7 +58,7 @@ describe('startup session loading during tunnel interruptions', () => {
   it('does not treat other client errors as signed out', async () => {
     const error = new ApiError(404, 'Not found');
     const fetchMe = vi.fn().mockRejectedValue(error);
-    expect(await loadCurrentSession(fetchMe, { wait: async () => {} })).toEqual({ kind: 'error', error });
+    expect(await loadCurrentSession(fetchMe, { wait: async () => {} })).toEqual({ kind: 'error', error: new Error('Could not load your session (HTTP 404). Please reload the page.') });
     expect(fetchMe).toHaveBeenCalledTimes(1);
   });
 

@@ -37,6 +37,13 @@ export async function loadCurrentSession<T>(
         await wait(SESSION_RETRY_DELAYS_MS[attempt]);
         continue;
       }
+      const status = error && typeof error === 'object' && 'status' in error ? (error as { status?: unknown }).status : undefined;
+      if (typeof status === 'number') {
+        return { kind: 'error', error: new Error(status ? `Could not load your session (HTTP ${status}). Please reload the page.` : 'Could not connect to the server to load your session. Please reload the page.') };
+      }
+      if (kind === 'retry') {
+        return { kind: 'error', error: new Error('Could not connect to the server to load your session. Please reload the page.') };
+      }
       return { kind: 'error', error: toSessionError(error) };
     }
   }
