@@ -88,7 +88,8 @@ import { modKey } from './ios/shortcuts';
 import { TabBar } from './ios/TabBar';
 import { initViewport } from './ios/viewport';
 const { IosLayer } = lazyPages(() => import('./ios/IosLayer'), 'IosLayer');
-import { MountFlag, RootBoundary, StartSpinner } from './boot';
+import { BootFallback, MountFlag, RootBoundary, StartSpinner } from './boot';
+import { loadCurrentSession, optionalSessionData, toSessionError } from './session-load';
 import { adminHome } from './onboarding/home';
 import { Sidebar } from './theme/Sidebar';
 import { DEPT_OF_ROUTE } from './theme/depts';
@@ -566,7 +567,7 @@ function App() {
   // A language switch re-renders the whole app at once (i18n/index.ts loads the texts first).
   useLocale();
   const t = useT('shell');
-  const [state, setState] = useState<{ loading: boolean; needsSetup?: boolean; gate?: boolean; session?: Omit<Session, 'reload' | 'switchLocation' | 'branding'> }>({ loading: true });
+  const [state, setState] = useState<{ loading: boolean; error?: Error; needsSetup?: boolean; gate?: boolean; session?: Omit<Session, 'reload' | 'switchLocation' | 'branding'> }>({ loading: true });
   const [branding, setBranding] = useState<Branding>(DEFAULT_BRANDING);
   const route = useRoute();
 
@@ -576,8 +577,20 @@ function App() {
     applyBranding(b);
   };
   const load = async () => {
+    const current = await loadCurrentSession(() => api.get('/api/me'), {
+      onRetry: () => setState((s) => (s.session ? s : { loading: true })),
+    });
+    if (current.kind === 'error') return setState({ loading: false, error: current.error });
+    if (current.kind === 'signed-out') {
+      void loadBranding();
+      void loadPublicAppearance();
+      // Signed out: this device's choice or the browser's language (Accept-Language) for the login page.
+      const [st] = await Promise.all([api.get('/api/auth/status').catch(() => ({ needsSetup: false })), startSignedOut(['login'])]);
+      setState({ loading: false, needsSetup: st.needsSetup });
+      return;
+    }
     try {
-      const me = await api.get('/api/me');
+      const me = current.me;
       let loc = takeLocParam(me.locations) ?? currentLocation();
       if (!me.locations.some((l: any) => l.id === loc)) loc = me.locations[0]?.id ?? '';
       setLocation(loc);
@@ -587,15 +600,17 @@ function App() {
       preloadRoute(location.pathname.replace(/^\/app\/?/, '').split('/')[0] || (me.user.role === 'admin' ? adminHome(me.locations) : 'dashboard'));
       // Login policy: admins must set up a second factor before anything else (login-policy module).
       // The person's language (user.lang, else the browser's) – its shell texts load alongside.
-      const [gate, saas, hr] = await Promise.all([api.get('/api/auth/gate').catch(() => null), loc ? loadSaasAccount() : null, loc ? loadHrAccess() : null, startSignedIn(me.user, ['shell', 'dashboard'])]);
+      const [gate, saas, hr] = await Promise.all([
+        optionalSessionData(() => api.get('/api/auth/gate')),
+        loc ? optionalSessionData(loadSaasAccount) : null,
+        loc ? optionalSessionData(loadHrAccess) : null,
+        optionalSessionData(() => startSignedIn(me.user, ['shell', 'dashboard'])),
+      ]);
       if (gate?.require_2fa) return setState({ loading: false, gate: true, session: { user: me.user, locations: me.locations, locationId: loc, saas: null } });
       setState({ loading: false, session: { user: me.user, locations: me.locations, locationId: loc, saas, hr } });
-    } catch {
-      void loadBranding();
-      void loadPublicAppearance();
-      // Signed out: this device's choice or the browser's language (Accept-Language) for the login page.
-      const [st] = await Promise.all([api.get('/api/auth/status').catch(() => ({ needsSetup: false })), startSignedOut(['login'])]);
-      setState({ loading: false, needsSetup: st.needsSetup });
+    } catch (error) {
+      // The user is authenticated: a startup failure is not a reason to show the login page.
+      setState({ loading: false, error: toSessionError(error) });
     }
   };
   useEffect(() => {
@@ -607,6 +622,7 @@ function App() {
   }, []);
 
   if (state.loading) return <StartSpinner />;
+  if (state.error) return <BootFallback error={state.error} />;
   // The MCP OAuth consent screen (ChatGPT, Claude.ai, Codex …) lives outside the app shell.
   const consent = route[0] === 'oauth-consent';
   if (!state.session) return <LoginPage needsSetup={!!state.needsSetup} onDone={load} branding={branding} hint={consent ? t('Sign in to connect an AI app to your account.') : undefined} />;

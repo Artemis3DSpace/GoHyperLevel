@@ -73,7 +73,7 @@ export function StartSpinner() {
 }
 
 /** The fallback page: the guard's plain DOM when it is there (works without our CSS), else a React one. */
-function BootFallback({ error }: { error: Error }) {
+export function BootFallback({ error }: { error: Error }) {
   const host = useRef<HTMLDivElement>(null);
   const boot = window.__pghlBoot;
   const text = `${error.name || 'Error'}: ${error.message}`;
